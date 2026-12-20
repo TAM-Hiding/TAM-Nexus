@@ -1,5 +1,7 @@
 # Qwen pilot context check
 
+> **Historical procedure.** Invocation 3 has already run. Both works have spent all three charges. Preserve the current database and backup. See the [physical closeout](README.md#physical-workstation-closeout) before using this record.
+
 The Dell's first timeout does not establish context overflow. The development check used the official [Qwen2.5-1.5B-Instruct tokenizer and chat template](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/tree/989aa7980e4cf806f80c7fef2b1adb7bc71aa306) on the public NX-008 example, excluding its later follow-up. The no-tools template wraps system and user messages separately with ChatML role markers, appends an assistant generation prefix and includes its trailing newline. Rendering this branch matched the published Jinja template byte for byte. No model weights or inference were involved.
 
 | Public replay | User JSON bytes | HTTP body bytes | Rendered prompt bytes | Prompt tokens | Reserved generation | Free in 4,096 |

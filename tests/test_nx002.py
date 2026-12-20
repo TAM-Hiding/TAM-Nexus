@@ -505,7 +505,8 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             self.coordinator.artifacts.get("../nexus.sqlite3")
         shared = Path(self.temp.name) / "shared"
-        shared.mkdir(mode=0o755)
+        shared.mkdir()
+        shared.chmod(0o755)  # Establish the insecure fixture even under umask 0077.
         with self.assertRaises(ValueError):
             Coordinator(shared)
 

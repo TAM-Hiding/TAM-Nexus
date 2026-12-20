@@ -1,5 +1,7 @@
 # NX-012 • Dell commissioning
 
+> **Historical procedure.** Invocation 3 has already run. Both works have spent all three charges. Preserve the current database and backup. See the [physical closeout](README.md#physical-workstation-closeout) before using this record.
+
 Use two local Bash terminals. Keep screens and shell output private. Stop at any failed check. The operator reported a stopped server, a consumed grant on invocation 2 and one remaining charge on each work. Recheck these facts before proceeding. Leave other clients and service launchers stopped throughout. The development tests use fixtures.
 
 ## 1. Stage the reviewed code
