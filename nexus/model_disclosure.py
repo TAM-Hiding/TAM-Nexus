@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import time
 from contextlib import contextmanager
 
@@ -38,11 +39,30 @@ def plan(c, principal, works, deadline_seconds=None):
                 "payload": body.decode("ascii"), "payload_sha256": hashlib.sha256(body).hexdigest()}
 
 
+def check_config(config, seconds):
+    from . import profiles
+
+    if (type(config) is not dict or set(config) != {"profile", "capture", "pid", "unit_id"}
+            or type(config["profile"]) is not dict or type(config["capture"]) is not bool
+            or type(config["unit_id"]) is not str or config["unit_id"] == "0" * 32
+            or not re.fullmatch("[0-9a-f]{32}", config["unit_id"])
+            or type(config["pid"]) is not int or config["pid"] <= 1
+            or encode(config["profile"]) != encode(profiles.get(config["profile"].get("id"), seconds))):
+        raise ValueError("invalid_compact_configuration")
+
+
 def _payload(c, row):
     implementation = row["implementation"]
     c._require(implementation in IMPLEMENTATIONS, "no_inference_disclosure")
     request = service._request(c, row)
-    body = model_adapter.prepare(request, seconds=service._seconds(row))
+    config = json.loads(row["compact_config"]) if row["compact_config"] is not None else None
+    if config is not None:
+        from . import compact
+
+        check_config(config, service._seconds(row))
+        body = compact.prepare(request)
+    else:
+        body = model_adapter.prepare(request, seconds=service._seconds(row))
     binding = {"version": 1, "invocation": row["id"], "work": row["origin"],
                "policy": row["policy"], "implementation": implementation,
                "destination": model_adapter.DESTINATIONS[implementation],
@@ -50,6 +70,8 @@ def _payload(c, row):
                "input_sha256": row["input_digest"], "payload_sha256": hashlib.sha256(body).hexdigest()}
     if row["live_deadline_seconds"] is not None:
         binding.update(version=2, budget=model_adapter.budget(service._seconds(row)))
+    if config is not None:
+        binding.update(version=3, compact=config, references=compact.references(request))
     return binding, body
 
 
@@ -103,7 +125,7 @@ def audit(c, row):
             "inference_response": json.loads(row["response_metadata"]) if row["response_metadata"] else None}
 
 
-def invoke(c, principal, invocation):
+def invoke(c, principal, invocation, *, ready=None, cancelled=lambda: False):
     service._operator(principal)
     started = time.monotonic()
     # Commit the one-use claim before opening any transport. A lost reply or
@@ -113,6 +135,13 @@ def invoke(c, principal, invocation):
         c._require(row["status"] == "issued", "reasoning_lease_fenced")
         binding, body = _payload(c, row)
         c._require(_grant_current(c, row, binding), "disclosure_approval_required")
+        config = binding.get("compact")
+        if config is not None:
+            c._require(ready is not None, "managed_service_required")
+            c._require(ready() == {"uid": binding["recipient_uid"], "pid": config["pid"],
+                                   "unit_id": config["unit_id"]},
+                       "service_identity_changed")
+            request = service._request(c, row)
         c.db.execute("UPDATE reasoning_invocations SET status='running',transport_state='outcome_uncertain' WHERE id=?", (invocation,))
         c._event("reasoning_claimed", row["origin"], invocation=invocation, implementation=row["implementation"])
 
@@ -124,7 +153,7 @@ def invoke(c, principal, invocation):
 
     def current():
         latest = service._invocation(c, invocation)
-        return latest["status"] == "running" and _grant_current(c, latest, binding)
+        return not cancelled() and latest["status"] == "running" and _grant_current(c, latest, binding)
 
     @contextmanager
     def send_gate():
@@ -143,16 +172,37 @@ def invoke(c, principal, invocation):
         c.db.execute("UPDATE reasoning_invocations SET response_metadata=? WHERE id=?",
                      (encode(metadata), invocation))
 
+    response_failures = {"model_response_invalid"}
     try:
-        output, metadata = model_adapter.infer(row["implementation"], c.root, body, current,
-                                               send_gate=send_gate, approved_uid=binding["recipient_uid"], **options)
+        if config is None:
+            output, metadata = model_adapter.infer(row["implementation"], c.root, body, current,
+                                                   send_gate=send_gate, approved_uid=binding["recipient_uid"], **options)
+        else:
+            from . import compact, captures
+
+            response_failures.update(compact.FAILURES)
+            raw = model_adapter.exchange(body, deadline, current, send_gate, binding["recipient_uid"],
+                                         approved_pid=config["pid"])
+            classification = "rejected"
+            try:
+                output, metadata = compact.parse(request, raw, metadata)
+                classification = "validated"
+            finally:
+                if config["capture"]:
+                    try:
+                        key = f"op-{invocation}"
+                        captures.save(c.root, key, raw, classification)
+                        metadata["capture_key"] = key
+                    except (OSError, ValueError):
+                        metadata["capture_error"] = "capture_unavailable"
+            model_adapter._remaining(deadline, current)
     except (Rejected, ValueError, OSError) as exc:
         # Retain only fixed diagnostic codes. The durable claim stays consumed.
-        reason = str(exc) if str(exc) in FAILURES else "inference_incomplete_or_uncertain"
+        reason = str(exc) if str(exc) in FAILURES | response_failures else "inference_incomplete_or_uncertain"
         with transaction(c.db):
             latest = service._invocation(c, invocation)
             if latest["status"] == "running":
-                if reason == "model_response_invalid":
+                if reason in response_failures:
                     c.db.execute("UPDATE reasoning_invocations SET transport_state='response_rejected' WHERE id=?",
                                  (invocation,))
                 service._stop(c, latest, reason)
@@ -161,7 +211,9 @@ def invoke(c, principal, invocation):
     with transaction(c.db):
         latest = service._invocation(c, invocation)
         if latest["status"] == "running":
-            if not current():
+            if cancelled():
+                reason = "model_cancelled"
+            elif not current():
                 reason = "inference_authority_lapsed"
             elif time.monotonic() >= deadline:
                 reason = "model_timeout"

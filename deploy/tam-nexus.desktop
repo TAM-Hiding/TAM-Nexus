@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TAM Nexus
+Comment=Manage local inference, conversations and engineering investigations
+Exec=/home/strgzr/.local/share/tam-nexus/qt-6.8.3/bin/python -IB -m nexus.desktop
+Icon=applications-engineering
+Terminal=false
+Categories=Development;Science;
+StartupNotify=true

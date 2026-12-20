@@ -26,6 +26,7 @@ class CommissioningMigrationTests(LinuxState):
         c = self.coordinator
         db = c.db
         # Reconstruct NX-011 before inserting any historical rows.
+        db.execute("ALTER TABLE reasoning_invocations DROP COLUMN compact_config")
         db.execute("ALTER TABLE reasoning_invocations DROP COLUMN live_deadline_seconds")
         db.execute("PRAGMA user_version=7")
         objective = demo_disclosure.OBJECTIVE
@@ -69,3 +70,34 @@ class CommissioningMigrationTests(LinuxState):
         with self.assertRaises(FileNotFoundError):
             Coordinator(self.root, existing=True)
         self.assertFalse(provider.exists())
+
+    def test_dell_upgrade_preserves_all_three_spent_charges(self):
+        import runpy
+        upgrade = runpy.run_path(str(Path(__file__).resolve().parents[1] / "deploy/upgrade-ledger.py"))["upgrade"]
+        works = [self.submit(), self.submit()]
+        db = self.coordinator.db
+        db.execute("ALTER TABLE reasoning_invocations DROP COLUMN compact_config")
+        db.execute("PRAGMA user_version=8")
+        for number, state, reason, transport in (
+                (1, "completed", None, None),
+                (2, "interrupted", "model_timeout", "outcome_uncertain"),
+                (3, "interrupted", "model_response_invalid", "response_rejected")):
+            db.execute("INSERT INTO reasoning_invocations(id,origin,objective,works,policy,implementation,"
+                       "input_digest,status,reason,transport_state,response_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       (number, 1, demo_disclosure.OBJECTIVE, encode(works), 1,
+                        service.WORKER if number == 1 else "llama-unix-v1", digest(number),
+                        state, reason, transport, encode({"elapsed_ms": 38955}) if number == 3 else None))
+            db.executemany("INSERT INTO reasoning_charges VALUES(?,?)", [(number, w) for w in works])
+            if number > 1:
+                grant = db.execute("INSERT INTO grants(work,action,binding,principal,policy,expiry) "
+                                   "VALUES(?,?,?,'operator',1,10)",
+                                   (1, model_disclosure.ACTION, encode({"invocation": number}))).lastrowid
+                db.execute("UPDATE reasoning_invocations SET disclosure_grant=? WHERE id=?", (grant, number))
+        with patch("builtins.print"):
+            upgrade(self.root)
+        with self.assertRaisesRegex(ValueError, "schema 8"):
+            upgrade(self.root)
+        with Coordinator(self.root, existing=True) as upgraded:
+            with self.assertRaisesRegex(Rejected, "budget_exhausted"):
+                service.start(upgraded, OPERATOR, demo_disclosure.OBJECTIVE, works, "fourth")
+            self.assertEqual(service.report(upgraded, OPERATOR, 3)["reason"], "model_response_invalid")

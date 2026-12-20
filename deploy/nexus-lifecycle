@@ -1,0 +1,313 @@
+#!/usr/bin/python3 -IS
+"""Root-owned Dell pilot gate. No Nexus imports, caller paths, shell or configuration."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import socket
+import stat
+import subprocess
+import sys
+
+UNIT = "nexus-control-infer.service"
+JAIL = Path("/var/lib/nexus-pilot.T362nqND")
+FOLDER = Path("/run/tam-nexus-inference")
+ENDPOINT = FOLDER / "inference.sock"
+LOCK = "/run/nexus-control-infer.lock"
+ENGINE = "/bin/llama-server"
+MODEL = "/model/pilot.gguf"
+PINS = {
+    ENGINE: "802708e91703658d9c93d073bd2a168b0f4616aa8fe274fe7fa1087199ed1fd7",
+    MODEL: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+}
+UID = 999
+RUNNER = 1001
+ENV = {"PATH": "/usr/bin:/bin", "LANG": "C", "SYSTEMD_PAGER": "cat"}
+PROPERTIES = (
+    "User=nexus-infer", "Group=nexus-infer", f"RootDirectory={JAIL}", "WorkingDirectory=/",
+    f"BindPaths={FOLDER}:{FOLDER}", f"ReadWritePaths={FOLDER}", "ProtectSystem=strict",
+    "ProtectHome=yes", "ProtectProc=invisible", "ProcSubset=pid", "PrivateNetwork=yes",
+    "RestrictAddressFamilies=AF_UNIX", "PrivateDevices=yes", "CapabilityBoundingSet=",
+    "AmbientCapabilities=", "NoNewPrivileges=yes", "SystemCallArchitectures=native",
+    "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "RestrictNamespaces=yes",
+    "RestrictSUIDSGID=yes", "LockPersonality=yes", "ProtectKernelTunables=yes",
+    "ProtectKernelModules=yes", "ProtectControlGroups=yes", "MemoryAccounting=yes",
+    "MemoryMax=4G", "TasksMax=64", "RuntimeMaxSec=900", "Restart=no", "TimeoutStopSec=8",
+    "KillMode=control-group", "UMask=0077", "LimitCORE=0", "LimitMEMLOCK=0",
+    "StandardInput=null", "StandardOutput=null", "StandardError=null",
+)
+
+
+class Blocked(Exception):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Blocked(reason)
+
+
+def invoke(argv, *, as_service=False, timeout=5):
+    identity = {}
+    if as_service:
+        identity = dict(user=UID, group=pwd.getpwuid(UID).pw_gid, extra_groups=[])
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, env=ENV, cwd="/", timeout=timeout,
+                          text=True, **identity)
+
+
+def arguments(threads):
+    require(threads in ("2", "4"), "Unsupported CPU profile")
+    return [ENGINE, "--offline", "--model", MODEL, "--alias", "nexus-pilot", "--host", str(ENDPOINT),
+            "--threads", threads, "--threads-batch", threads, "--parallel", "1", "--ctx-size", "4096",
+            "--n-gpu-layers", "0", "--no-context-shift", "--no-webui", "--log-disable"]
+
+
+def protected(path, directory=False):
+    info = path.lstat()
+    valid = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
+    require(valid and info.st_uid == 0 and not info.st_mode & 0o6022, "Unsafe jail or executable path")
+    return info
+
+
+def identity(info):
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def artifacts(*, verify):
+    for folder in (Path("/var"), Path("/var/lib"), JAIL, JAIL / "bin", JAIL / "model"):
+        protected(folder, directory=True)
+    if verify:
+        # The only host artifacts in this dedicated static jail are the two pins.
+        directories = {"bin", "model", "run", "run/tam-nexus-inference", "proc", "sys",
+                       "dev", "tmp", "var", "var/tmp", "home", "root", "etc", "usr"}
+        for entry in JAIL.rglob("*"):
+            name = str(entry.relative_to(JAIL))
+            if "/" + name not in PINS:
+                require(name in directories and not entry.is_mount(), "Unexpected jail content")
+                protected(entry, directory=True)
+    stamps = {}
+    for name, pin in PINS.items():
+        path = JAIL / name[1:]
+        before = protected(path)
+        require(before.st_nlink == 1 and not path.is_mount(), "Unexpected artifact link or mount")
+        if verify:
+            fingerprint = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    fingerprint.update(block)
+            require(fingerprint.hexdigest() == pin and identity(path.lstat()) == identity(before),
+                    "Jail artifact digest mismatch")
+        stamps[name] = identity(before)
+    return stamps
+
+
+def idle():
+    require(invoke(["/usr/bin/pgrep", "-u", str(UID)]).returncode == 1,
+            "Inference account busy or process check unavailable")
+
+
+def acl(path, permission):
+    # Only the service account ever changes ACLs inside the service-writable directory.
+    command = ["/usr/bin/setfacl", "-m", f"u:{RUNNER}:{permission}", str(path)]
+    require(invoke(command, as_service=True).returncode == 0, "Cannot grant runner socket access")
+    verify_acl(path, permission)
+
+
+def verify_acl(path, permission):
+    result = invoke(["/usr/bin/getfacl", "-ncp", str(path)], as_service=True)
+    entries = set(result.stdout.strip().splitlines())
+    require(result.returncode == 0 and entries == {
+        "user::rwx", f"user:{RUNNER}:{permission}", "group::---", f"mask::{permission}", "other::---"
+    }, "Unexpected service ACL")
+
+
+def check_directory():
+    info = FOLDER.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == UID and not info.st_mode & 0o022
+            and not FOLDER.is_mount(), "Unsafe service directory")
+
+
+def check_socket():
+    info = ENDPOINT.lstat()
+    require(stat.S_ISSOCK(info.st_mode) and info.st_uid == UID, "Unexpected service endpoint")
+    return info
+
+
+def prepare_socket():
+    idle()
+    if not os.path.lexists(FOLDER):
+        FOLDER.mkdir(mode=0o700)
+        os.chown(FOLDER, UID, -1)
+    check_directory()
+    require(all(item == ENDPOINT for item in FOLDER.iterdir()), "Unexpected service directory contents")
+    if os.path.lexists(ENDPOINT):
+        old = check_socket()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(1)
+            try:
+                client.connect(str(ENDPOINT))
+            except ConnectionRefusedError:
+                pass
+            else:
+                raise Blocked("An inference listener is already active")
+        # Single locked launcher, exclusive service UID, no socket activation.
+        idle()
+        require(os.path.samestat(old, check_socket()), "Endpoint changed during inspection")
+        ENDPOINT.unlink()
+    acl(FOLDER, "--x")
+
+
+def unit():
+    keys = ("LoadState,ActiveState,MainPID,InvocationID,Transient,User,Result,MemoryCurrent,CPUUsageNSec,"
+            "ProtectSystem,ProtectKernelTunables,ProtectControlGroups,ProtectKernelModules,PrivateDevices,"
+            "PrivateNetwork,RestrictAddressFamilies,SystemCallFilter,MemoryMax,TasksMax,NoNewPrivileges,"
+            "StandardOutput,StandardError,Restart,RootDirectory")
+    result = invoke(["/usr/bin/systemctl", "show", UNIT, "--property=" + keys])
+    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    require((result.returncode == 0 or values.get("LoadState") == "not-found")
+            and "ActiveState" in values, "Cannot inspect systemd unit")
+    return values
+
+
+def verify_runtime(info, stamp):
+    require(info.get("InvocationID") == stamp["unit"] and info.get("Transient") == "yes"
+            and stamp["files"] == artifacts(verify=False), "Service or model identity changed")
+    expected = {"User": "nexus-infer", "RootDirectory": str(JAIL), "ProtectSystem": "strict",
+                "ProtectKernelTunables": "yes", "ProtectControlGroups": "yes", "ProtectKernelModules": "yes",
+                "PrivateDevices": "yes", "PrivateNetwork": "yes", "RestrictAddressFamilies": "AF_UNIX",
+                "MemoryMax": str(4 << 30), "TasksMax": "64", "NoNewPrivileges": "yes",
+                "StandardOutput": "null", "StandardError": "null", "Restart": "no"}
+    require(all(info.get(k) == v for k, v in expected.items()), "Service confinement or resource policy differs")
+    deny = info.get("SystemCallFilter", "")
+    require(deny.startswith("~") and {"io_uring_setup", "io_uring_enter", "io_uring_register"}
+            <= set(deny[1:].split()), "Missing io_uring filter")
+    pid = int(info["MainPID"])
+    require(pid > 1, "Service has no live PID")
+    proc = Path("/proc") / str(pid)
+    group = Path("/sys/fs/cgroup/system.slice") / UNIT
+    require(f"0::/system.slice/{UNIT}" in (proc / "cgroup").read_text().splitlines()
+            and (group / "memory.max").read_text().strip() == str(4 << 30)
+            and (group / "pids.max").read_text().strip() == "64", "Missing effective cgroup v2 limits")
+    require((proc / "root").samefile(JAIL) and (proc / "exe").samefile(JAIL / ENGINE[1:])
+            and not (proc / "ns/net").samefile("/proc/1/ns/net"), "Wrong jail, executable or network namespace")
+    require((proc / "cmdline").read_bytes() == b"\0".join(os.fsencode(a) for a in arguments(stamp["threads"])) + b"\0",
+            "Service arguments changed")
+    fields = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines() if ":" in line)
+    require(fields["Uid"].split() == [str(UID)] * 4 and int(fields["CapEff"], 16) == 0
+            and int(fields["CapBnd"], 16) == 0 and int(fields["NoNewPrivs"]) == 1
+            and int(fields["Seccomp"]) == 2, "Unexpected service privileges")
+    mounts = {}
+    for line in (proc / "mountinfo").read_text().splitlines():
+        item = line.split()
+        mounts[item[4]] = item[5].split(",")
+    for name in ("/", "/sys", "/proc/sys", "/sys/fs/cgroup"):
+        if name == "/" or (proc / "root" / name[1:]).exists():
+            require("ro" in mounts.get(name, ()), "Writable system or kernel mount")
+    require(not any(path.name.startswith(("nvidia", "dri", "kfd")) for path in (proc / "root/dev").iterdir()),
+            "GPU device exposed")
+    return pid
+
+
+def metric(info, key):
+    value = info.get(key, "")
+    return int(value) if value.isdigit() and int(value) < 2**63 else None
+
+
+def stop():
+    result = invoke(["/usr/bin/systemctl", "stop", UNIT], timeout=15)
+    require(result.returncode == 0 and unit()["ActiveState"] in ("failed", "inactive"),
+            "Shutdown unconfirmed. Inspect the systemd unit")
+    idle()
+
+
+def dispatch(action, lock):
+    info = unit()
+    state = info["ActiveState"]
+    if action == "stop":
+        if state not in ("inactive", "failed"):
+            stop()
+        else:
+            idle()
+        return {"status": "offline", "detail": "Service stopped"}
+    if action in ("start-2", "start-4"):
+        require(state in ("inactive", "failed"), "Stop the current service before switching profiles")
+        if state == "failed":
+            require(invoke(["/usr/bin/systemctl", "reset-failed", UNIT]).returncode == 0,
+                    "Cannot clear previous unit failure")
+        threads = action[-1]
+        files = artifacts(verify=True)
+        prepare_socket()
+        command = ["/usr/bin/systemd-run", "--unit=" + UNIT, "--service-type=exec"]
+        for prop in PROPERTIES:
+            command.extend(["-p", prop])
+        try:
+            result = invoke([*command, "--", *arguments(threads)], timeout=15)
+            require(result.returncode == 0, "Service launch failed. Check systemd and jail permissions")
+            info = unit()
+            require(info["ActiveState"] == "active" and info.get("InvocationID"), "Service exited during launch")
+            stamp = {"unit": info["InvocationID"], "threads": threads, "files": files}
+            lock.seek(0)
+            lock.truncate()
+            json.dump(stamp, lock)
+            lock.flush()
+            return inspect_runtime(info, stamp, "starting")
+        except Exception:
+            if unit()["ActiveState"] not in ("inactive", "failed"):
+                stop()
+            raise
+    elif state in ("inactive", "failed"):
+        idle()
+        reason = info.get("Result", "")
+        if state == "failed":
+            return {"status": "failed", "detail": "Service resource exhaustion" if reason == "oom-kill"
+                    else "Service exited: " + reason}
+        return {"status": "offline", "detail": "Service stopped"}
+    elif state != "active":
+        return {"status": "stopping" if state == "deactivating" else "starting", "detail": "Unit transition"}
+    return inspect_runtime(info, json.load(lock), "loading")
+
+
+def inspect_runtime(info, stamp, state):
+    pid = verify_runtime(info, stamp)
+    check_directory()
+    verify_acl(FOLDER, "--x")
+    ready = os.path.lexists(ENDPOINT)
+    if ready:
+        check_socket()
+        if not ENDPOINT.lstat().st_mode & 0o060:
+            acl(ENDPOINT, "rw-")
+        verify_acl(ENDPOINT, "rw-")
+    return {"status": state,
+            "unit_id": stamp["unit"], "detail": "Waiting for the model", "pid": pid, "confinement": True,
+            "endpoint": ready, "threads": int(stamp["threads"]),
+            "memory_bytes": metric(info, "MemoryCurrent"), "cpu_ns": metric(info, "CPUUsageNSec")}
+
+
+def main(args):
+    require(os.geteuid() == 0 and sys.flags.isolated and sys.flags.no_site, "Administrator installation required")
+    require(len(args) == 1 and args[0] in ("start-2", "start-4", "status", "stop"), "Invalid action")
+    require(pwd.getpwnam("nexus-infer").pw_uid == UID and pwd.getpwnam("nexus-runner").pw_uid == RUNNER,
+            "Service identities changed")
+    os.chdir("/")
+    os.environ.clear()
+    os.environ.update(ENV)
+    os.umask(0o077)
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o077, "Unsafe lifecycle lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return dispatch(args[0], lock)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(sys.argv[1:])))
+    except Blocked as exc:
+        print(json.dumps({"status": "failed", "detail": str(exc)}))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print(json.dumps({"status": "failed", "detail": "Service inspection failed or busy. Check provisioning."}))

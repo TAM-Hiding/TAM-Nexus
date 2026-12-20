@@ -1,0 +1,8 @@
+#!/usr/bin/python3.12 -ISB
+"""Fixed entry point installed by the administrator. Never import from the caller's directory."""
+import sys
+
+sys.path.insert(0, "/opt/tam-nexus/nx013")
+from nexus.bridge import serve
+
+serve()
