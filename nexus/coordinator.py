@@ -898,10 +898,11 @@ class Coordinator:
         return self._ok(tick=self._settings()["tick"])
 
     def _cmd_start_reasoning(self, objective, works, implementation="deterministic-investigator-v1",
-                             deadline_seconds=None, expected_payload_sha256=None):
+                             deadline_seconds=None, expected_payload_sha256=None, compact_config=None):
         from .reasoning_service import _issue
         try:
-            invocation = _issue(self, objective, works, implementation, deadline_seconds, expected_payload_sha256)
+            invocation = _issue(self, objective, works, implementation, deadline_seconds,
+                                expected_payload_sha256, compact_config)
         except ValueError as exc:
             raise Rejected(str(exc)) from exc
         return self._ok(invocation=invocation)
