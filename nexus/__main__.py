@@ -31,16 +31,21 @@ def _read_arguments(value):
 def _reasoning_parser(sub):
     reason = sub.add_parser("reason", help="operate a bounded reasoning invocation")
     actions = reason.add_subparsers(dest="reason_action", required=True)
-    start = actions.add_parser("start", help="authorize disclosure of selected handoff evidence")
+    plan = actions.add_parser("plan", help="render the next live demo payload locally without reserving a slot")
+    plan.add_argument("work", type=int, nargs=2)
+    start = actions.add_parser("start", help="reserve one bounded reasoning invocation")
+    for item in (plan, start):
+        item.add_argument("--deadline-seconds", type=int, help="live only, 1 to 300 seconds (default 120)")
+    start.add_argument("--expected-payload-sha256", help="refuse to charge if the planned live payload changed")
     start.add_argument("work", type=int, nargs="+", help="authorized source investigation IDs")
     start.add_argument("--id", required=True, help="unique command ID, reused for identical retries")
-    start.add_argument("--objective", required=True, help="objective disclosed to the stand-in")
+    start.add_argument("--objective", required=True, help="objective for the selected investigator")
     start.add_argument("--implementation", choices=("deterministic-investigator-v1", "mock-v1", "llama-unix-v1"),
                        default="deterministic-investigator-v1")
     for action, help_text in (
         ("preview", "inspect exact inference disclosure and recipient"),
         ("disclose", "authorize the exact inference disclosure"),
-        ("run", "run the fixed deterministic investigator"),
+        ("run", "run the selected investigator once"),
         ("show", "inspect the invocation and exact proposal"),
         ("cancel", "fence an unfinished invocation"),
         ("approve", "approve the exact proposed specification"),
@@ -57,9 +62,13 @@ def _reasoning_command(coordinator, options):
     from . import reasoning_service
 
     action = options.reason_action
+    if action == "plan":
+        from . import model_disclosure
+        return model_disclosure.plan(coordinator, OPERATOR, options.work, options.deadline_seconds)
     if action == "start":
         invocation = reasoning_service.start(coordinator, OPERATOR, options.objective, options.work, options.id,
-                                             options.implementation)
+                                             options.implementation, options.deadline_seconds,
+                                             options.expected_payload_sha256)
         return {"invocation": invocation}
     if action in ("preview", "disclose"):
         from . import model_disclosure
@@ -135,8 +144,10 @@ def main(argv=None):
             print(pilot.runtime_digest(options.environment))
             return 0
         runner = LinuxRunner() if options.runner == "linux" else None
-        readonly = options.verb == "handoff" or (options.verb == "reason" and options.reason_action in ("show", "preview"))
-        with Coordinator(options.state, runner=runner, readonly=readonly) as coordinator:
+        readonly = options.verb == "handoff" or (
+            options.verb == "reason" and options.reason_action in ("show", "preview", "plan"))
+        with Coordinator(options.state, runner=runner, readonly=readonly,
+                         existing=options.verb in ("reason", "report")) as coordinator:
             if options.verb == "reason":
                 result = _reasoning_command(coordinator, options)
                 print(json.dumps(result, sort_keys=True))

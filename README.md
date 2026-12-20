@@ -18,6 +18,10 @@ NX-008 connects a [separately approved experiment to verified follow-up evidence
 
 NX-009 records [operator conclusions and separately authorized reasoning disclosures](docs/nx-009/README.md).
 
+NX-011 adds [pinned alternate Bubblewrap selection](docs/nx-011/README.md).
+
+NX-012 adds [bounded live inference and an offline context check](docs/nx-012/README.md). The [Dell commissioning record](docs/nx-012/README.md#physical-workstation-closeout) documents the complete live response and its rejection. The original invocation allowance is exhausted.
+
 Run the offline suite with `python -m unittest discover -s tests -v` from the repository root. Linux and Python 3.11+ are required. All runtime modules use the Python standard library.
 
 | Document | Contents |

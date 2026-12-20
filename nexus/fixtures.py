@@ -44,8 +44,8 @@ class FixtureBroker:
 
     FAULTS = ("none", "lost_before", "lost_after", "mismatch", "commit_gap")
 
-    def __init__(self, root):
-        self.db = open_database(root / "fixture-provider.sqlite3", PROVIDER_SCHEMA)
+    def __init__(self, root, *, existing=False):
+        self.db = open_database(root / "fixture-provider.sqlite3", PROVIDER_SCHEMA, existing=existing)
 
     def close(self):
         self.db.close()

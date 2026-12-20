@@ -24,28 +24,38 @@ def _invocation(c, invocation):
     return row
 
 
+def _seconds(row):
+    value = row["live_deadline_seconds"]
+    return reasoning.MAX_SECONDS if value is None else reasoning.live_seconds(value)
+
+
 def _request(c, row):
     works = json.loads(row["works"])
     policy = c._settings()["policy"]
     if row["policy"] != policy or any(c._revision(c._work(work))["policy"] != policy for work in works):
         raise Rejected("stale_reasoning_policy")
-    request = reasoning.make_input(row["objective"], row["id"], handoff.build(c, works, include_followups=False))
+    request = reasoning.make_input(row["objective"], row["id"], handoff.build(c, works, include_followups=False),
+                                   seconds=_seconds(row))
     if row["input_digest"] is not None and digest(request) != row["input_digest"]:
         raise Rejected("reasoning_input_changed")
     return request
 
 
-def start(c, principal, objective, works, command, implementation=WORKER):
+def start(c, principal, objective, works, command, implementation=WORKER, deadline_seconds=None,
+          expected_payload_sha256=None):
     # Preserve fingerprints for NX-007 commands retried after migration.
     options = {} if implementation == WORKER else {"implementation": implementation}
+    if deadline_seconds is not None:
+        options["deadline_seconds"] = deadline_seconds
+    if expected_payload_sha256 is not None:
+        options["expected_payload_sha256"] = expected_payload_sha256
     result = c.execute(principal, command, "start-reasoning", works=works, objective=objective, **options)
     if not result["ok"]:
         raise Rejected(result["reason"])
     return result["invocation"]
 
 
-def _issue(c, objective, works, implementation=WORKER):
-    """Operator command handler. All writes share its deduplication transaction."""
+def _check_works(c, works):
     c._require(type(works) is list and 1 <= len(works) <= handoff.MAX_WORKS
                and all(_valid_id(w) for w in works) and len(set(works)) == len(works),
                "invalid_reasoning_work_selection")
@@ -53,17 +63,31 @@ def _issue(c, objective, works, implementation=WORKER):
         c._work(work)
         count = c._row("SELECT COUNT(*) FROM reasoning_charges WHERE work=?", (work,))[0]
         c._require(count < reasoning.MAX_INVOCATIONS, "reasoning_budget_exhausted")
+
+
+def _issue(c, objective, works, implementation=WORKER, deadline_seconds=None, expected_payload_sha256=None):
+    """Operator command handler. All writes share its deduplication transaction."""
+    _check_works(c, works)
     c._require(isinstance(objective, str) and 0 < len(objective) <= 600, "invalid_reasoning_objective")
     from . import model_disclosure
     c._require(type(implementation) is str and implementation in (WORKER, *model_disclosure.IMPLEMENTATIONS),
                "unsupported_reasoning_implementation")
+    if implementation == "llama-unix-v1":
+        deadline_seconds = reasoning.live_seconds(reasoning.LIVE_SECONDS if deadline_seconds is None else deadline_seconds)
+    elif deadline_seconds is not None:
+        raise Rejected("deadline_requires_live_implementation")
     invocation = c.db.execute(
-        "INSERT INTO reasoning_invocations(origin,objective,works,policy,implementation,status) VALUES(?,?,?,?,?,'issued')",
-        (works[0], objective, encode(works), c._settings()["policy"], implementation)).lastrowid
+        "INSERT INTO reasoning_invocations(origin,objective,works,policy,implementation,status,live_deadline_seconds) "
+        "VALUES(?,?,?,?,?,'issued',?)",
+        (works[0], objective, encode(works), c._settings()["policy"], implementation, deadline_seconds)).lastrowid
     request = _request(c, _invocation(c, invocation))
     if implementation != WORKER:
         from . import demo_disclosure
-        demo_disclosure.validate(request)
+        demo_disclosure.validate(request, seconds=request["limits"]["seconds"])
+    if expected_payload_sha256 is not None:
+        c._require(implementation == "llama-unix-v1", "plan_requires_live_implementation")
+        c._require(model_disclosure.payload_digest(request, deadline_seconds) == expected_payload_sha256,
+                   "planned_payload_changed")
     key = digest(request)
     for work in works:
         rows = c.db.execute(
@@ -105,7 +129,7 @@ def _accept(c, invocation, output):
     row = _invocation(c, invocation)
     c._require(row["status"] == "running", "reasoning_lease_fenced")
     request = _request(c, row)
-    result = reasoning.validate(request, output)
+    result = reasoning.validate(request, output, seconds=_seconds(row))
     if result["experiment"] is not None:
         # Origin, authority, limits and all source identities come from the coordinator.
         target = request["handoff"]["investigations"][0]

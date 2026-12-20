@@ -56,23 +56,23 @@ class Job:
 
 
 class Coordinator:
-    def __init__(self, root, *, runner=None, readonly=False):
+    def __init__(self, root, *, runner=None, readonly=False, existing=False):
         try:
-            root = private_directory(root, create=not readonly)
+            root = private_directory(root, create=not (readonly or existing))
             self.root = root.resolve()
             self.runner = runner
-            self.artifacts = Artifacts(root / "artifacts", create=not readonly)
+            self.artifacts = Artifacts(root / "artifacts", create=not (readonly or existing))
             self.db = open_database(root / "nexus.sqlite3", SCHEMA, COORDINATOR_MIGRATIONS,
-                                    readonly=readonly)
+                                    readonly=readonly, existing=existing)
         except FileNotFoundError as exc:
-            if readonly:
+            if readonly or existing:
                 raise Rejected("handoff_state_uninitialized_or_missing") from exc
             raise
         self.broker = None
         if readonly:
             return
         try:
-            self.broker = FixtureBroker(root)
+            self.broker = FixtureBroker(root, existing=existing)
             with transaction(self.db):
                 for name, priority, caps, allowed, version in DEFAULT_WORKERS:
                     self.db.execute("INSERT OR IGNORE INTO workers VALUES (?,?,?,?,?)",
@@ -897,10 +897,11 @@ class Coordinator:
         self._event("clock_advanced", actor="operator", ticks=ticks)
         return self._ok(tick=self._settings()["tick"])
 
-    def _cmd_start_reasoning(self, objective, works, implementation="deterministic-investigator-v1"):
+    def _cmd_start_reasoning(self, objective, works, implementation="deterministic-investigator-v1",
+                             deadline_seconds=None, expected_payload_sha256=None):
         from .reasoning_service import _issue
         try:
-            invocation = _issue(self, objective, works, implementation)
+            invocation = _issue(self, objective, works, implementation, deadline_seconds, expected_payload_sha256)
         except ValueError as exc:
             raise Rejected(str(exc)) from exc
         return self._ok(invocation=invocation)

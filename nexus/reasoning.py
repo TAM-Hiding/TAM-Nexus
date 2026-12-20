@@ -8,6 +8,8 @@ PERMISSION = "approve_read_only_experiment"
 MAX_INPUT = 65536
 MAX_OUTPUT = 8192
 MAX_SECONDS = 2
+LIVE_SECONDS = 120
+
 MAX_INVOCATIONS = 3
 MAX_HYPOTHESES = 3
 MAX_REFERENCES = 8
@@ -15,6 +17,12 @@ MAX_REFERENCES = 8
 LIMITS = {"input_bytes": MAX_INPUT, "output_bytes": MAX_OUTPUT, "seconds": MAX_SECONDS,
           "hypotheses": MAX_HYPOTHESES, "references_per_list": MAX_REFERENCES,
           "experiment_requests": 1, "invocations_per_work": MAX_INVOCATIONS}
+
+
+def live_seconds(value):
+    if type(value) is not int or not 1 <= value <= 300:
+        raise ValueError("invalid_live_deadline")
+    return value
 
 
 def _record(value, fields):
@@ -64,7 +72,7 @@ def _refs(refs):
     return keys
 
 
-def make_input(objective, invocation, handoff):
+def make_input(objective, invocation, handoff, *, seconds=MAX_SECONDS):
     """The caller must build the handoff from authorized coordinator records."""
     _identifier(invocation)
     _text(objective)
@@ -102,16 +110,16 @@ def make_input(objective, invocation, handoff):
     profiles = [PROFILE] if all(s["execution_profile"] == "hero-cad-box-v1" for s in subjects) else []
     request = {"schema": "nexus.reasoning-input", "version": 1, "invocation": invocation,
                "objective": objective, "investigation": works[0], "handoff": redacted,
-               "evidence": references, "profiles": profiles, "limits": dict(LIMITS)}
+               "evidence": references, "profiles": profiles, "limits": dict(LIMITS, seconds=live_seconds(seconds))}
     _bounded(request, MAX_INPUT)
     return request
 
 
-def validate_input(request):
+def validate_input(request, *, seconds=MAX_SECONDS):
     _record(request, "schema version invocation objective investigation handoff evidence profiles limits")
     _version(request, "nexus.reasoning-input")
     _bounded(request, MAX_INPUT)
-    expected = make_input(request["objective"], request["invocation"], request["handoff"])
+    expected = make_input(request["objective"], request["invocation"], request["handoff"], seconds=seconds)
     _identifier(request["investigation"])
     _refs(request["evidence"])
     # Canonical bytes distinguish booleans and floats from integer limits.
@@ -119,9 +127,9 @@ def validate_input(request):
         raise ValueError("reasoning_envelope_mismatch")
 
 
-def validate(request, output):
+def validate(request, output, *, seconds=MAX_SECONDS):
     """Validate returned claims against the coordinator's retained input."""
-    validate_input(request)
+    validate_input(request, seconds=seconds)
     _bounded(output, MAX_OUTPUT)
     _record(output, "schema version invocation hypotheses experiment")
     _version(output, "nexus.reasoning-output")

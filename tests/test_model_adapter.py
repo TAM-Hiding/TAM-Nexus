@@ -128,3 +128,30 @@ class ModelAdapterTests(unittest.TestCase):
             right.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 99999\r\n\r\n")
             with self.assertRaisesRegex(ValueError, "model_response_too_large"):
                 adapter._receive(left, time.monotonic() + 1, lambda: True)
+
+    def test_context_reserve_and_truncated_completions(self):
+        choice = self.completion["choices"][0]
+        for extra in ({"usage": {"prompt_tokens": 3073}}, {"truncated": True},
+                      {"choices": [dict(choice, finish_reason="length")]},
+                      {"choices": [dict(choice, truncated=True)]}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "incomplete_completion"):
+                adapter._response(encode({**self.completion, **extra}).encode())
+        fitted = dict(self.completion, usage={"prompt_tokens": 3072, "completion_tokens": 1024})
+        self.assertEqual(adapter._response(encode(fitted).encode())[0], self.answer)
+
+    def test_metrics_are_optional_typed_and_allowlisted(self):
+        timings = {"prompt_ms": 480.2, "predicted_ms": 2150, "predicted_per_second": 15.3}
+        raw = encode(dict(self.completion, timings=dict(timings, prompt="private"))).encode()
+        _, metadata = adapter._response(raw)
+        self.assertEqual({key: metadata[key] for key in timings}, timings)
+        self.assertEqual(metadata["finish_reason"], "stop")
+        self.assertNotIn("private", encode(metadata))
+        for invalid in (None, "private", {"prompt_ms": -1, "predicted_ms": True,
+                                           "predicted_per_second": "private"}):
+            raw = encode({"choices": self.completion["choices"], "timings": invalid}).encode()
+            _, data = adapter._response(raw)
+            for field in (*timings, "prompt_tokens", "completion_tokens", "model"):
+                self.assertIsNone(data[field])
+        for bad in (True, -1, 1.2, "17"):
+            with self.assertRaisesRegex(ValueError, "invalid_usage"):
+                adapter._response(encode(dict(self.completion, usage={"prompt_tokens": bad})).encode())
