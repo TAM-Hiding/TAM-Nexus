@@ -20,9 +20,9 @@ DEMO = (
 )
 
 
-def validate(request):
+def validate(request, *, seconds=reasoning.MAX_SECONDS):
     """Accept only a coordinator-built, redacted handoff for the original comparison."""
-    reasoning.validate_input(request)
+    reasoning.validate_input(request, seconds=seconds)
     packet = request["handoff"]
     if request["objective"] != OBJECTIVE or len(packet["investigations"]) != len(DEMO):
         raise ValueError("outside_demo_disclosure_scope")

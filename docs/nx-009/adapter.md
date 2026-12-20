@@ -10,7 +10,7 @@ The operator must establish that the service runs only the authorized local mode
 
 ## Wire limits and reporting
 
-The adapter accepts a single length-delimited, uncompressed JSON HTTP 200 response with at most 4,096 header bytes and 32,768 body bytes. It expects exactly one completed assistant choice, a JSON text response within the 8 KiB reasoning limit, and the NX-007 output contract. The two-second invocation deadline covers transport and response validation. A larger model or a cold load can exceed this limit. A lost or late reply leaves an uncertain request outcome. Closing the connection bounds the Nexus invocation; independent server compute or retention after receipt remains a provider concern.
+The adapter accepts a single length-delimited, uncompressed JSON HTTP 200 response with at most 4,096 header bytes and 32,768 body bytes. It expects exactly one completed assistant choice, a JSON text response within the 8 KiB reasoning limit, and the NX-007 output contract. NX-009 used two seconds for every invocation. [NX-012](../nx-012/README.md) gives new live requests an operator-bound deadline of 120 seconds by default. A lost or late reply leaves an uncertain request outcome. Closing the connection bounds the Nexus invocation; independent server compute or retention after receipt remains a provider concern.
 
 Metadata retains the exact response body digest on successful parsing, elapsed milliseconds, optional server-reported prompt and completion token counts, and model identity only when the returned label matches the approved public alias. Numerical usage is advisory. The adapter has no API credential flow, URL selection, proxy, redirect, or model tool interface.
 

@@ -17,6 +17,7 @@ SOCKET_PATH = Path("/run/tam-nexus-inference/inference.sock")
 DESTINATIONS = {"llama-unix-v1": str(SOCKET_PATH), "mock-v1": "in-process-fixture"}
 MODEL_ALIAS = "nexus-pilot"
 MAX_TOKENS = 1024
+CONTEXT_TOKENS = 4096
 MAX_BODY = 2 * reasoning.MAX_INPUT + 2048
 MAX_RESPONSE = 32768
 MAX_HEADERS = 4096
@@ -31,9 +32,9 @@ INSTRUCTIONS = (
 )
 
 
-def prepare(request):
+def prepare(request, *, seconds=reasoning.MAX_SECONDS):
     """Construct the exact provider body, including the fixed instructions and inference settings."""
-    demo_disclosure.validate(request)
+    demo_disclosure.validate(request, seconds=seconds)
     body = encode({"model": MODEL_ALIAS, "messages": [
         {"role": "system", "content": INSTRUCTIONS}, {"role": "user", "content": encode(request)}],
         "stream": False, "temperature": 0, "max_tokens": MAX_TOKENS,
@@ -138,41 +139,77 @@ def _exchange(body, deadline, current, send_gate, approved_uid):
         raise ValueError("model_transport_unavailable") from None
 
 
-def _response(raw):
+def budget(seconds):
+    return {"deadline_seconds": reasoning.live_seconds(seconds), "max_tokens": MAX_TOKENS,
+            "context_tokens": CONTEXT_TOKENS, "output_bytes": reasoning.MAX_OUTPUT,
+            "hypotheses": reasoning.MAX_HYPOTHESES, "experiment_requests": 1,
+            "invocations_per_work": reasoning.MAX_INVOCATIONS}
+
+
+def measurements(seconds):
+    # Only these allowlisted fields can reach the ledger, including on rejection.
+    return {"deadline_seconds": seconds, "elapsed_ms": None, "response_bytes": None,
+            "response_sha256": None, "model": None, "prompt_tokens": None,
+            "completion_tokens": None, "finish_reason": None, "prompt_ms": None,
+            "predicted_ms": None, "predicted_per_second": None}
+
+
+def _response(raw, metadata=None):
+    if metadata is None:
+        metadata = measurements(reasoning.MAX_SECONDS)
+    metadata.update(response_bytes=len(raw), response_sha256=hashlib.sha256(raw).hexdigest())
     record = reasoning.loads(raw, MAX_RESPONSE)
     if type(record) is not dict or type(record.get("choices")) is not list or len(record["choices"]) != 1:
         raise ValueError("model_invalid_completion")
+    if record.get("model") == MODEL_ALIAS:
+        metadata["model"] = MODEL_ALIAS
     choice = record["choices"][0]
-    if type(choice) is not dict or choice.get("finish_reason") != "stop":
+    if type(choice) is not dict:
+        raise ValueError("model_invalid_completion")
+    finish = choice.get("finish_reason")
+    if finish in ("stop", "length", "content_filter", "tool_calls"):
+        metadata["finish_reason"] = finish
+    usage = record.get("usage", {})
+    if type(usage) is not dict:
+        raise ValueError("model_invalid_usage")
+    for field, limit in (("completion_tokens", MAX_TOKENS), ("prompt_tokens", CONTEXT_TOKENS)):
+        n = usage.get(field)
+        if n is not None and (type(n) is not int or not 0 <= n <= limit):
+            raise ValueError("model_invalid_usage")
+        metadata[field] = n
+    timings = record.get("timings")
+    if type(timings) is dict:
+        for field in ("prompt_ms", "predicted_ms", "predicted_per_second"):
+            value = timings.get(field)
+            if type(value) in (int, float) and 0 <= value <= 1_000_000:
+                metadata[field] = value
+    if (finish != "stop" or record.get("truncated", False) is not False
+            or choice.get("truncated", False) is not False
+            or (metadata["prompt_tokens"] is not None
+                and metadata["prompt_tokens"] + MAX_TOKENS > CONTEXT_TOKENS)):
         raise ValueError("model_incomplete_completion")
     msg = choice.get("message")
     if (type(msg) is not dict or msg.get("role") != "assistant" or type(msg.get("content")) is not str
             or set(msg) - {"role", "content", "reasoning_content"}):
         raise ValueError("model_invalid_message")
-    usage = record.get("usage", {})
-    if type(usage) is not dict:
-        raise ValueError("model_invalid_usage")
-    counts = {}
-    for field, limit in (("completion_tokens", MAX_TOKENS), ("prompt_tokens", MAX_BODY)):
-        n = usage.get(field)
-        if n is not None and (type(n) is not int or not 0 <= n <= limit):
-            raise ValueError("model_invalid_usage")
-        counts[field] = n
     output = reasoning.loads(msg["content"].encode("utf-8"), reasoning.MAX_OUTPUT)
-    # Server-supplied model names can be private paths. Only the approved public alias is retained.
-    model = MODEL_ALIAS if record.get("model") == MODEL_ALIAS else None
-    return output, {"model": model, **counts, "response_sha256": hashlib.sha256(raw).hexdigest()}
+    return output, metadata
 
 
-def infer(implementation, state_root, body, current, *, send_gate, approved_uid=None):
+def infer(implementation, state_root, body, current, *, send_gate, approved_uid=None,
+          seconds=reasoning.MAX_SECONDS, started=None, metadata=None):
     """One call. The coordinator controls the send gate and the acceptance of the result."""
-    start = time.monotonic()
-    deadline = start + reasoning.MAX_SECONDS
+    start = time.monotonic() if started is None else started
+    deadline = start + reasoning.live_seconds(seconds)
+    if implementation != "llama-unix-v1" and seconds != reasoning.MAX_SECONDS:
+        raise ValueError("invalid_live_deadline")
+    if metadata is None:
+        metadata = measurements(seconds)
     _remaining(deadline, current)
     try:
         envelope = reasoning.loads(body, MAX_BODY)
         request = reasoning.loads(envelope["messages"][1]["content"].encode("ascii"), reasoning.MAX_INPUT)
-        if body != prepare(request):
+        if body != prepare(request, seconds=seconds):
             raise ValueError
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         raise ValueError("model_payload_invalid") from None
@@ -189,8 +226,8 @@ def infer(implementation, state_root, body, current, *, send_gate, approved_uid=
     else:
         raise ValueError("model_adapter_unsupported")
     try:
-        output, metadata = _response(raw)
-        reasoning.validate(request, output)
+        output, metadata = _response(raw, metadata)
+        reasoning.validate(request, output, seconds=seconds)
     except (ValueError, KeyError, TypeError, RecursionError):
         # Do not persist or echo input, headers, error bodies or arbitrary model text.
         raise ValueError("model_response_invalid") from None

@@ -137,11 +137,11 @@ with Coordinator(sys.argv[1]) as c, patch.object(LinuxRunner, "launch", die):
         # Exercise the proposal path with synthetic verified observations and an explicitly
         # available request-only profile. Production selects that profile for HERO-CAD.
         real_build = reasoning.make_input
-        def selectable(*args):
+        def selectable(*args, **kwargs):
             packet = deepcopy(args[2])
             for subject in packet["investigations"]:
                 subject["execution_profile"] = "hero-cad-box-v1"
-            return real_build(args[0], args[1], packet)
+            return real_build(args[0], args[1], packet, **kwargs)
 
         c = self.coordinator
         def propose():

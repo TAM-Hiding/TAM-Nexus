@@ -38,17 +38,18 @@ def private_directory(path, *, create=True):
     return path
 
 
-def open_database(path, schema, migrations=(), *, readonly=False):
+def open_database(path, schema, migrations=(), *, readonly=False, existing=False):
     # The enclosing directory is private. Restrict the database itself as well.
-    if not readonly:
+    if not (readonly or existing):
         fd = os.open(path, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600)
         os.close(fd)
     info = path.lstat()
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
             or info.st_mode & 0o077 or info.st_nlink != 1):
         raise ValueError("database must be a private regular file")
-    target = path.absolute().as_uri() + "?mode=ro" if readonly else path
-    db = sqlite3.connect(target, uri=readonly, isolation_level=None, timeout=10)
+    mode = "ro" if readonly else "rw"
+    target = path.absolute().as_uri() + "?mode=" + mode
+    db = sqlite3.connect(target, uri=True, isolation_level=None, timeout=10)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
     try:
@@ -59,6 +60,8 @@ def open_database(path, schema, migrations=(), *, readonly=False):
             return db
         with transaction(db):
             version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0 and existing:
+                raise ValueError("state_database_uninitialized")
             if version == 0:
                 for statement in schema:
                     db.execute(statement)
@@ -187,6 +190,12 @@ COORDINATOR_MIGRATIONS = ((
     "ALTER TABLE reasoning_invocations ADD COLUMN disclosure_grant INTEGER REFERENCES grants(id)",
     "ALTER TABLE reasoning_invocations ADD COLUMN response_metadata TEXT",
     "ALTER TABLE reasoning_invocations ADD COLUMN transport_state TEXT",
+), (
+    # NULL preserves the original two-second envelope and grant for legacy rows.
+    """ALTER TABLE reasoning_invocations ADD COLUMN live_deadline_seconds INTEGER
+        CHECK(live_deadline_seconds IS NULL OR
+              (implementation='llama-unix-v1' AND typeof(live_deadline_seconds)='integer'
+               AND live_deadline_seconds BETWEEN 1 AND 300))""",
 ))
 
 
