@@ -196,6 +196,9 @@ COORDINATOR_MIGRATIONS = ((
         CHECK(live_deadline_seconds IS NULL OR
               (implementation='llama-unix-v1' AND typeof(live_deadline_seconds)='integer'
                AND live_deadline_seconds BETWEEN 1 AND 300))""",
+), (
+    # Old invocations retain their original payload, approval and transport semantics.
+    "ALTER TABLE reasoning_invocations ADD COLUMN compact_config TEXT",
 ))
 
 

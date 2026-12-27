@@ -1,4 +1,4 @@
-"""Bounded request/response transport for the NX-009 local inference pilot."""
+"""Bounded local inference transport and untrusted completion envelope validation."""
 
 import hashlib
 import os
@@ -116,15 +116,19 @@ def _receive(sock, deadline, current):
     return bytes(body)
 
 
-def _exchange(body, deadline, current, send_gate, approved_uid):
+def exchange(body, deadline, current, send_gate, approved_uid, approved_pid=None):
+    """Send the coordinator-approved bytes once, only to the selected local peer."""
+    if type(body) is not bytes or not 0 < len(body) <= MAX_BODY:
+        raise ValueError("model_input_too_large")
     try:
         if type(approved_uid) is not int or _peer_uid() != approved_uid:
             raise ValueError("model_peer_mismatch")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(_remaining(deadline, current))
             sock.connect(str(SOCKET_PATH))
-            _, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if uid != approved_uid:
+            pid, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if (uid != approved_uid or (approved_pid is not None and
+                    (type(approved_pid) is not int or approved_pid <= 0 or pid != approved_pid))):
                 raise ValueError("model_peer_mismatch")
             headers = (b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n"
                        b"Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
@@ -154,11 +158,35 @@ def measurements(seconds):
             "predicted_ms": None, "predicted_per_second": None}
 
 
-def _response(raw, metadata=None):
-    if metadata is None:
-        metadata = measurements(reasoning.MAX_SECONDS)
+RESPONSE_FAILURES = frozenset({
+    "model_invalid_utf8", "model_invalid_json", "model_duplicate_field",
+    "model_invalid_completion", "model_invalid_message", "model_invalid_usage",
+    "model_incomplete_completion", "model_context_exhausted", "model_truncated",
+    "model_unsupported_execution", "model_unexpected_content", "model_response_too_large",
+    "model_output_too_large", "model_missing_field", "model_incorrect_type",
+})
+
+
+def parse_json(data, limit):
+    """Preserve useful fixed codes without retaining a parser excerpt or provider text."""
+    try:
+        return reasoning.loads(data, limit)
+    except UnicodeDecodeError:
+        raise ValueError("model_invalid_utf8") from None
+    except ValueError as exc:
+        if str(exc) == "duplicate_reasoning_field":
+            raise ValueError("model_duplicate_field") from None
+        if str(exc) == "reasoning_size_exceeded":
+            raise ValueError("model_output_too_large") from None
+        raise ValueError("model_invalid_json") from None
+
+
+def completion(raw, metadata, *, max_tokens=MAX_TOKENS, context_tokens=CONTEXT_TOKENS):
+    """Return bounded assistant text. The caller still validates the task contract."""
+    if type(raw) is not bytes or len(raw) > MAX_RESPONSE:
+        raise ValueError("model_response_too_large")
     metadata.update(response_bytes=len(raw), response_sha256=hashlib.sha256(raw).hexdigest())
-    record = reasoning.loads(raw, MAX_RESPONSE)
+    record = parse_json(raw, MAX_RESPONSE)
     if type(record) is not dict or type(record.get("choices")) is not list or len(record["choices"]) != 1:
         raise ValueError("model_invalid_completion")
     if record.get("model") == MODEL_ALIAS:
@@ -172,7 +200,7 @@ def _response(raw, metadata=None):
     usage = record.get("usage", {})
     if type(usage) is not dict:
         raise ValueError("model_invalid_usage")
-    for field, limit in (("completion_tokens", MAX_TOKENS), ("prompt_tokens", CONTEXT_TOKENS)):
+    for field, limit in (("completion_tokens", max_tokens), ("prompt_tokens", context_tokens)):
         n = usage.get(field)
         if n is not None and (type(n) is not int or not 0 <= n <= limit):
             raise ValueError("model_invalid_usage")
@@ -183,17 +211,46 @@ def _response(raw, metadata=None):
             value = timings.get(field)
             if type(value) in (int, float) and 0 <= value <= 1_000_000:
                 metadata[field] = value
-    if (finish != "stop" or record.get("truncated", False) is not False
-            or choice.get("truncated", False) is not False
-            or (metadata["prompt_tokens"] is not None
-                and metadata["prompt_tokens"] + MAX_TOKENS > CONTEXT_TOKENS)):
+    if metadata["prompt_tokens"] is not None and metadata["prompt_tokens"] + max_tokens > context_tokens:
+        raise ValueError("model_context_exhausted")
+    if (finish == "length" or record.get("truncated", False) is not False
+            or choice.get("truncated", False) is not False):
+        raise ValueError("model_truncated")
+    if finish in ("tool_calls", "function_call"):
+        raise ValueError("model_unsupported_execution")
+    if finish != "stop":
         raise ValueError("model_incomplete_completion")
     msg = choice.get("message")
-    if (type(msg) is not dict or msg.get("role") != "assistant" or type(msg.get("content")) is not str
-            or set(msg) - {"role", "content", "reasoning_content"}):
+    if type(msg) is not dict or msg.get("role") != "assistant":
         raise ValueError("model_invalid_message")
-    output = reasoning.loads(msg["content"].encode("utf-8"), reasoning.MAX_OUTPUT)
-    return output, metadata
+    if {"tool_calls", "function_call"} & msg.keys():
+        raise ValueError("model_unsupported_execution")
+    if set(msg) - {"role", "content", "reasoning_content"}:
+        raise ValueError("model_unexpected_content")
+    if "content" not in msg:
+        raise ValueError("model_missing_field")
+    if type(msg["content"]) is not str:
+        raise ValueError("model_incorrect_type")
+    try:
+        size = len(msg["content"].encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("model_invalid_utf8") from None
+    if size > reasoning.MAX_OUTPUT:
+        raise ValueError("model_output_too_large")
+    return msg["content"]
+
+
+def _response(raw, metadata=None):
+    """Maintain the original NX-009/012 completion contract for historical invocations."""
+    if metadata is None:
+        metadata = measurements(reasoning.MAX_SECONDS)
+    try:
+        content = completion(raw, metadata)
+    except ValueError as exc:
+        if str(exc) in ("model_truncated", "model_context_exhausted"):
+            raise ValueError("model_incomplete_completion") from None
+        raise
+    return parse_json(content.encode("utf-8"), reasoning.MAX_OUTPUT), metadata
 
 
 def infer(implementation, state_root, body, current, *, send_gate, approved_uid=None,
@@ -222,7 +279,7 @@ def infer(implementation, state_root, body, current, *, send_gate, approved_uid=
         raw = encode({"choices": [{"finish_reason": "stop", "message": {
             "role": "assistant", "content": encode(answer)}}]}).encode("ascii")
     elif implementation == "llama-unix-v1":
-        raw = _exchange(body, deadline, current, send_gate, approved_uid)
+        raw = exchange(body, deadline, current, send_gate, approved_uid)
     else:
         raise ValueError("model_adapter_unsupported")
     try:

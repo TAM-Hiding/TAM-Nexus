@@ -65,7 +65,8 @@ def _check_works(c, works):
         c._require(count < reasoning.MAX_INVOCATIONS, "reasoning_budget_exhausted")
 
 
-def _issue(c, objective, works, implementation=WORKER, deadline_seconds=None, expected_payload_sha256=None):
+def _issue(c, objective, works, implementation=WORKER, deadline_seconds=None,
+           expected_payload_sha256=None, compact_config=None):
     """Operator command handler. All writes share its deduplication transaction."""
     _check_works(c, works)
     c._require(isinstance(objective, str) and 0 < len(objective) <= 600, "invalid_reasoning_objective")
@@ -88,6 +89,14 @@ def _issue(c, objective, works, implementation=WORKER, deadline_seconds=None, ex
         c._require(implementation == "llama-unix-v1", "plan_requires_live_implementation")
         c._require(model_disclosure.payload_digest(request, deadline_seconds) == expected_payload_sha256,
                    "planned_payload_changed")
+    if compact_config is not None:
+        from . import compact
+        c._require(implementation == "llama-unix-v1" and expected_payload_sha256 is None,
+                   "invalid_compact_implementation")
+        model_disclosure.check_config(compact_config, deadline_seconds)
+        compact.prepare(request)
+        c.db.execute("UPDATE reasoning_invocations SET compact_config=? WHERE id=?",
+                     (encode(compact_config), invocation))
     key = digest(request)
     for work in works:
         rows = c.db.execute(

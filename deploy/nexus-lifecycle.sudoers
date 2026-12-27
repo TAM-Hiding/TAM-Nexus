@@ -1,0 +1,2 @@
+# Installed by an administrator. Keep the executable and its ancestors root-owned.
+nexus-runner ALL=(root) NOPASSWD:NOSETENV: /usr/local/libexec/nexus-lifecycle start-2, /usr/local/libexec/nexus-lifecycle start-4, /usr/local/libexec/nexus-lifecycle status, /usr/local/libexec/nexus-lifecycle stop

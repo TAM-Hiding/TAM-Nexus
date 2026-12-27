@@ -2,6 +2,8 @@
 
 TAM Nexus is the proposed local-first coordination layer for TAM, a conversational engineering and research assistant. It coordinates scoped work, approvals, workers, and evidence on Linux. Archive owns knowledge records. GitHub owns repository history and pull requests.
 
+See the [NX-013 native Control Center](docs/nx-013/README.md) for desktop setup, evaluation, screenshots and the outstanding Dell acceptance checks.
+
 NX-002 implements an offline coordination prototype using deterministic fixtures. See the [operator guide](docs/nx-002/README.md) and [verification record](docs/nx-002/verification.md).
 
 NX-003 adds an optional Linux subprocess runner for those fixtures. See the [Linux worker guide](docs/nx-003/README.md) for the sandbox profile and strict security test command.
