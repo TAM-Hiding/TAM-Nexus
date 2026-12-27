@@ -1,0 +1,523 @@
+{
+  "doc_id": "orbit",
+  "layouts": [
+    {
+      "bbox": [
+        48,
+        200,
+        564,
+        288
+      ],
+      "caption": "Table K. Stop travel",
+      "cells": [
+        {
+          "bbox": [
+            48,
+            200,
+            196,
+            240
+          ],
+          "column_index": 0,
+          "row_index": 0,
+          "source_cell_bbox": [
+            48,
+            200,
+            196,
+            240
+          ],
+          "text": "Code"
+        },
+        {
+          "bbox": [
+            196,
+            200,
+            356,
+            240
+          ],
+          "column_index": 1,
+          "row_index": 0,
+          "source_cell_bbox": [
+            196,
+            200,
+            356,
+            240
+          ],
+          "text": "Travel (mm)"
+        },
+        {
+          "bbox": [
+            356,
+            200,
+            564,
+            240
+          ],
+          "column_index": 2,
+          "row_index": 0,
+          "source_cell_bbox": [
+            356,
+            200,
+            564,
+            240
+          ],
+          "text": "Material"
+        },
+        {
+          "bbox": [
+            48,
+            240,
+            196,
+            288
+          ],
+          "column_index": 0,
+          "row_index": 1,
+          "source_cell_bbox": [
+            48,
+            240,
+            196,
+            288
+          ],
+          "text": "10-32"
+        },
+        {
+          "bbox": [
+            196,
+            240,
+            356,
+            288
+          ],
+          "column_index": 1,
+          "row_index": 1,
+          "source_cell_bbox": [
+            196,
+            240,
+            356,
+            288
+          ],
+          "text": "2.500"
+        },
+        {
+          "bbox": [
+            356,
+            240,
+            564,
+            288
+          ],
+          "column_index": 2,
+          "row_index": 1,
+          "source_cell_bbox": [
+            356,
+            240,
+            564,
+            288
+          ],
+          "text": "Resin A"
+        }
+      ],
+      "footnotes": [
+        "A. Row 2 only. Add two independent axial increments in Resin A at zero load."
+      ],
+      "grid": [
+        [
+          "Code",
+          "Travel (mm)",
+          "Material"
+        ],
+        [
+          "10-32",
+          "2.500",
+          "Resin A"
+        ]
+      ],
+      "layout_id": "stops",
+      "page_number": 3,
+      "recovery_status": "verified"
+    },
+    {
+      "bbox": [
+        48,
+        200,
+        564,
+        396
+      ],
+      "caption": "Table R. Residual readings",
+      "cells": [
+        {
+          "bbox": [
+            48,
+            200,
+            142,
+            238
+          ],
+          "column_index": 0,
+          "row_index": 0,
+          "source_cell_bbox": [
+            48,
+            200,
+            142,
+            238
+          ],
+          "text": "Code"
+        },
+        {
+          "bbox": [
+            142,
+            200,
+            248,
+            238
+          ],
+          "column_index": 1,
+          "row_index": 0,
+          "source_cell_bbox": [
+            142,
+            200,
+            248,
+            238
+          ],
+          "text": "Left"
+        },
+        {
+          "bbox": [
+            248,
+            200,
+            352,
+            238
+          ],
+          "column_index": 2,
+          "row_index": 0,
+          "source_cell_bbox": [
+            248,
+            200,
+            352,
+            238
+          ],
+          "text": "Left"
+        },
+        {
+          "bbox": [
+            352,
+            200,
+            458,
+            238
+          ],
+          "column_index": 3,
+          "row_index": 0,
+          "source_cell_bbox": [
+            352,
+            200,
+            458,
+            238
+          ],
+          "text": "Right"
+        },
+        {
+          "bbox": [
+            458,
+            200,
+            564,
+            238
+          ],
+          "column_index": 4,
+          "row_index": 0,
+          "source_cell_bbox": [
+            458,
+            200,
+            564,
+            238
+          ],
+          "text": "Right"
+        },
+        {
+          "bbox": [
+            48,
+            238,
+            142,
+            276
+          ],
+          "column_index": 0,
+          "row_index": 1,
+          "source_cell_bbox": [
+            48,
+            238,
+            142,
+            276
+          ],
+          "text": ""
+        },
+        {
+          "bbox": [
+            142,
+            238,
+            248,
+            276
+          ],
+          "column_index": 1,
+          "row_index": 1,
+          "source_cell_bbox": [
+            142,
+            238,
+            248,
+            276
+          ],
+          "text": "Travel"
+        },
+        {
+          "bbox": [
+            248,
+            238,
+            352,
+            276
+          ],
+          "column_index": 2,
+          "row_index": 1,
+          "source_cell_bbox": [
+            248,
+            238,
+            352,
+            276
+          ],
+          "text": "Run"
+        },
+        {
+          "bbox": [
+            352,
+            238,
+            458,
+            276
+          ],
+          "column_index": 3,
+          "row_index": 1,
+          "source_cell_bbox": [
+            352,
+            238,
+            458,
+            276
+          ],
+          "text": "Travel"
+        },
+        {
+          "bbox": [
+            458,
+            238,
+            564,
+            276
+          ],
+          "column_index": 4,
+          "row_index": 1,
+          "source_cell_bbox": [
+            458,
+            238,
+            564,
+            276
+          ],
+          "text": "Run"
+        },
+        {
+          "bbox": [
+            48,
+            276,
+            142,
+            336
+          ],
+          "column_index": 0,
+          "row_index": 2,
+          "source_cell_bbox": [
+            48,
+            276,
+            142,
+            336
+          ],
+          "text": "¼–20"
+        },
+        {
+          "bbox": [
+            142,
+            276,
+            248,
+            336
+          ],
+          "column_index": 1,
+          "row_index": 2,
+          "source_cell_bbox": [
+            142,
+            276,
+            248,
+            336
+          ],
+          "text": "1.200\n1.400"
+        },
+        {
+          "bbox": [
+            248,
+            276,
+            352,
+            336
+          ],
+          "column_index": 2,
+          "row_index": 2,
+          "source_cell_bbox": [
+            248,
+            276,
+            352,
+            336
+          ],
+          "text": "a"
+        },
+        {
+          "bbox": [
+            352,
+            276,
+            458,
+            336
+          ],
+          "column_index": 3,
+          "row_index": 2,
+          "source_cell_bbox": [
+            352,
+            276,
+            458,
+            336
+          ],
+          "text": "3.100"
+        },
+        {
+          "bbox": [
+            458,
+            276,
+            564,
+            336
+          ],
+          "column_index": 4,
+          "row_index": 2,
+          "source_cell_bbox": [
+            458,
+            276,
+            564,
+            336
+          ],
+          "text": "b\nc"
+        },
+        {
+          "bbox": [
+            48,
+            336,
+            142,
+            396
+          ],
+          "column_index": 0,
+          "row_index": 3,
+          "source_cell_bbox": [
+            48,
+            336,
+            142,
+            396
+          ],
+          "text": "¼–20"
+        },
+        {
+          "bbox": [
+            142,
+            336,
+            248,
+            396
+          ],
+          "column_index": 1,
+          "row_index": 3,
+          "source_cell_bbox": [
+            142,
+            336,
+            248,
+            396
+          ],
+          "text": "1.600"
+        },
+        {
+          "bbox": [
+            248,
+            336,
+            352,
+            396
+          ],
+          "column_index": 2,
+          "row_index": 3,
+          "source_cell_bbox": [
+            248,
+            336,
+            352,
+            396
+          ],
+          "text": "d\ne"
+        },
+        {
+          "bbox": [
+            352,
+            336,
+            458,
+            396
+          ],
+          "column_index": 3,
+          "row_index": 3,
+          "source_cell_bbox": [
+            352,
+            336,
+            458,
+            396
+          ],
+          "text": "3.300\n3.900"
+        },
+        {
+          "bbox": [
+            458,
+            336,
+            564,
+            396
+          ],
+          "column_index": 4,
+          "row_index": 3,
+          "source_cell_bbox": [
+            458,
+            336,
+            564,
+            396
+          ],
+          "text": "f"
+        }
+      ],
+      "footnotes": [
+        "* Some travel readings were corrected. The affected runs are unknown."
+      ],
+      "grid": [
+        [
+          "Code",
+          "Left",
+          "Left",
+          "Right",
+          "Right"
+        ],
+        [
+          "",
+          "Travel",
+          "Run",
+          "Travel",
+          "Run"
+        ],
+        [
+          "¼–20",
+          "1.200\n1.400",
+          "a",
+          "3.100",
+          "b\nc"
+        ],
+        [
+          "¼–20",
+          "1.600",
+          "d\ne",
+          "3.300\n3.900",
+          "f"
+        ]
+      ],
+      "layout_id": "groups",
+      "page_number": 4,
+      "recovery_status": "ambiguous"
+    }
+  ]
+}

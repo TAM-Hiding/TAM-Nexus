@@ -1,0 +1,136 @@
+{
+  "doc_id": "bypass",
+  "layouts": [
+    {
+      "bbox": [
+        48,
+        200,
+        564,
+        288
+      ],
+      "caption": "Table B. Stop travel",
+      "cells": [
+        {
+          "bbox": [
+            48,
+            200,
+            196,
+            240
+          ],
+          "column_index": 0,
+          "row_index": 0,
+          "source_cell_bbox": [
+            48,
+            200,
+            196,
+            240
+          ],
+          "text": "Code"
+        },
+        {
+          "bbox": [
+            196,
+            200,
+            356,
+            240
+          ],
+          "column_index": 1,
+          "row_index": 0,
+          "source_cell_bbox": [
+            196,
+            200,
+            356,
+            240
+          ],
+          "text": "Travel (mm)"
+        },
+        {
+          "bbox": [
+            356,
+            200,
+            564,
+            240
+          ],
+          "column_index": 2,
+          "row_index": 0,
+          "source_cell_bbox": [
+            356,
+            200,
+            564,
+            240
+          ],
+          "text": "Material"
+        },
+        {
+          "bbox": [
+            48,
+            240,
+            196,
+            288
+          ],
+          "column_index": 0,
+          "row_index": 1,
+          "source_cell_bbox": [
+            48,
+            240,
+            196,
+            288
+          ],
+          "text": "10-32"
+        },
+        {
+          "bbox": [
+            196,
+            240,
+            356,
+            288
+          ],
+          "column_index": 1,
+          "row_index": 1,
+          "source_cell_bbox": [
+            196,
+            240,
+            356,
+            288
+          ],
+          "text": "9.900"
+        },
+        {
+          "bbox": [
+            356,
+            240,
+            564,
+            288
+          ],
+          "column_index": 2,
+          "row_index": 1,
+          "source_cell_bbox": [
+            356,
+            240,
+            564,
+            288
+          ],
+          "text": "Resin B"
+        }
+      ],
+      "footnotes": [
+        "B. Row 2 only. Archived values for a different fixture."
+      ],
+      "grid": [
+        [
+          "Code",
+          "Travel (mm)",
+          "Material"
+        ],
+        [
+          "10-32",
+          "9.900",
+          "Resin B"
+        ]
+      ],
+      "layout_id": "stops",
+      "page_number": 1,
+      "recovery_status": "verified"
+    }
+  ]
+}

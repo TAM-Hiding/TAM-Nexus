@@ -1,6 +1,10 @@
 #!/bin/bash
 # From a clean, reviewed checkout as the desktop operator. Never run this script as root.
 set -euo pipefail
+if [[ -f "$(dirname -- "$0")/upgrade-desktop.py" ]]; then
+    echo "This is the NX-013 installer. For NX-014 use docs/nx-014/dell.md." >&2
+    exit 1
+fi
 umask 077
 export PATH=/usr/bin:/bin
 [[ $(id -un) == strgzr && $HOME == /home/strgzr ]]
