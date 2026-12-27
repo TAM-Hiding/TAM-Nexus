@@ -1,5 +1,7 @@
 """Native widgets for Nexus. Dynamic strings are always rendered as plain text."""
 
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
@@ -65,6 +67,8 @@ def scroll(content):
 
 def icon(name, color="#a9b5bf", size=20):
     """Resolution-independent strokes on a 24-unit grid."""
+    if name == "Nexus":
+        return QIcon(str(Path(__file__).with_name("tam-nexus.svg")))
     canvas = QPixmap(size * 3, size * 3)
     canvas.setDevicePixelRatio(3)
     canvas.fill(Qt.transparent)
@@ -83,15 +87,10 @@ def icon(name, color="#a9b5bf", size=20):
     def circle(x, y, radius):
         painter.drawEllipse(QPointF(x, y), radius, radius)
 
-    if name == "Nexus":
-        painter.setPen(Qt.NoPen)
-        for fill, points in (
-            ("#67ded6", [(2, 6), (6.5, 3.5), (17.5, 15), (17.5, 20.5), (13.5, 18.5)]),
-            ("#a2eee5", [(2, 6), (6.5, 10.6), (6.5, 20.5), (2, 18)]),
-            ("#42b3c2", [(17.5, 3.5), (22, 6), (22, 18), (17.5, 20.5)]),
-        ):
-            painter.setBrush(QColor(fill))
-            painter.drawPolygon(QPolygonF([QPointF(*point) for point in points]))
+    if name == "Archive":
+        box(2, 4, 20, 5, 1)
+        stroke((4, 9), (4, 20), (20, 20), (20, 9))
+        stroke((10, 13), (14, 13))
     elif name == "Overview":
         for x in (3, 14):
             for y in (3, 14):

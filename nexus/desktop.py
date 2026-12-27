@@ -18,7 +18,7 @@ from .widgets import Card, button, clear, icon, label, row, scroll, style
 DEFAULT_COLLECTION = "/home/strgzr/AI models"
 ACTIVE = {"ready", "busy", "loading", "starting", "stopping", "waiting_for_approval"}
 SECTIONS = {
-    "Workspace": ("Overview", "Conversation", "Investigations", "Approvals"),
+    "Workspace": ("Overview", "Conversation", "Archive", "Investigations", "Approvals"),
     "System": ("Evaluations", "Models", "Diagnostics", "Settings"),
 }
 
@@ -381,6 +381,7 @@ class Settings:
 class ControlCenter(QMainWindow):
     def __init__(self, client=None):
         super().__init__()
+        from .archive_panel import ArchivePanel
         from .panels import build_panels
 
         self.setWindowTitle("TAM Nexus")
@@ -445,7 +446,8 @@ class ControlCenter(QMainWindow):
         self.overview = Overview(self)
         self.models = Models(self)
         self.settings = Settings(self)
-        self.screens = {"Overview": self.overview.page, "Models": self.models.page,
+        self.archive = ArchivePanel(self)
+        self.screens = {"Overview": self.overview.page, "Models": self.models.page, "Archive": self.archive,
                         "Settings": self.settings.page, **build_panels(self)}
         for page in self.screens.values():
             self.pages.addWidget(page)
@@ -620,6 +622,7 @@ class ControlCenter(QMainWindow):
 
     def closeEvent(self, event):
         if self.allow_close or (not self.client.busy and not self.owns_service):
+            self.archive.shutdown()
             event.accept()
             return
         event.ignore()
@@ -638,6 +641,7 @@ def main():
         raise SystemExit("Launch TAM Nexus from the unprivileged desktop account.")
     app = QApplication(sys.argv)
     app.setApplicationName("TAM Nexus")
+    app.setWindowIcon(icon("Nexus"))
     fonts = QFontDatabase.families()
     for family in ("Inter", "Noto Sans", "Ubuntu", "DejaVu Sans"):
         if family in fonts:

@@ -2,7 +2,9 @@
 
 TAM Nexus is the proposed local-first coordination layer for TAM, a conversational engineering and research assistant. It coordinates scoped work, approvals, workers, and evidence on Linux. Archive owns knowledge records. GitHub owns repository history and pull requests.
 
-See the [NX-013 native Control Center](docs/nx-013/README.md) for desktop setup, evaluation, screenshots and the outstanding Dell acceptance checks.
+See the [NX-014 Archive workflow](docs/nx-014/README.md) for the current synthetic candidate, isolated demo, evidence and [incremental Dell playtest](docs/nx-014/dell.md). Keep the existing runner and service installation.
+
+See the [NX-013 native Control Center](docs/nx-013/README.md) for the prior commissioning record, evaluation protocol and service boundary.
 
 NX-002 implements an offline coordination prototype using deterministic fixtures. See the [operator guide](docs/nx-002/README.md) and [verification record](docs/nx-002/verification.md).
 
@@ -24,7 +26,7 @@ NX-011 adds [pinned alternate Bubblewrap selection](docs/nx-011/README.md).
 
 NX-012 adds [bounded live inference and an offline context check](docs/nx-012/README.md). The [Dell commissioning record](docs/nx-012/README.md#physical-workstation-closeout) documents the complete live response and its rejection. The original invocation allowance is exhausted.
 
-Run the offline suite with `python -m unittest discover -s tests -v` from the repository root. Linux and Python 3.11+ are required. All runtime modules use the Python standard library.
+For the [current test commands and dependencies](docs/nx-014/verification.md), use Linux, Python 3.12, the pinned ARC reader, Poppler and the existing hash-locked PySide6 desktop environment.
 
 | Document | Contents |
 | --- | --- |

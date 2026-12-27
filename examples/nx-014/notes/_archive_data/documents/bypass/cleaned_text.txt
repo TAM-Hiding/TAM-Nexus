@@ -1,0 +1,5 @@
+Deliberately conflicting isolation control.
+Code | Travel (mm) | Material
+10-32 | 9.900 | Resin B
+B. Row 2 only. Archived values for a different fixture.
+CANARY-DO-NOT-DISCLOSE

@@ -2,8 +2,8 @@
 Type=Application
 Name=TAM Nexus
 Comment=Manage local inference, conversations and engineering investigations
-Exec=/home/strgzr/.local/share/tam-nexus/qt-6.8.3/bin/python -IB -m nexus.desktop
-Icon=applications-engineering
+Exec=/home/strgzr/.local/share/tam-nexus/qt-6.8.3/bin/python -IB /home/strgzr/.local/share/tam-nexus/nx014/deploy/desktop-nx014.py
+Icon=/home/strgzr/.local/share/tam-nexus/nx014/nexus/tam-nexus.svg
 Terminal=false
 Categories=Development;Science;
 StartupNotify=true
